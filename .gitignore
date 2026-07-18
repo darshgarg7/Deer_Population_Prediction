@@ -1,0 +1,7 @@
+.DS_Store
+.pytest_cache/
+.venv/
+__pycache__/
+mlruns/
+models/*.joblib
+models/*.pkl

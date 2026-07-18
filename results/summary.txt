@@ -1,0 +1,18 @@
+Deer population stacked-ensemble results
+Historical data: 2010-2023 (14 years)
+Walk-forward backtest: 2021-2023
+MAE: 58,240 deer
+RMSE: 90,859 deer
+MAPE: 5.59%
+R2: -10.260
+
+Forecast scenario: recent_3_year_average_inputs
+2024: 1,157,376 deer
+2025: 1,189,775 deer
+2026: 1,206,645 deer
+2027: 1,216,200 deer
+2028: 1,221,471 deer
+2029: 1,224,378 deer
+2030: 1,225,981 deer
+
+Only 14 annual observations are available. Treat forecasts as exploratory scenarios, not precise wildlife-management estimates.
