@@ -1,25 +1,13 @@
-# Build Stage
-FROM python:3.8-slim AS build
+FROM python:3.11-slim
 
 WORKDIR /Deer_Population_Prediction
 
 COPY requirements.txt ./
+RUN pip install -r requirements.txt
 
-# Install dependencies in a single layer for efficiency
-RUN pip install --no-cache-dir -r requirements.txt
+COPY . /Deer_Population_Prediction/
 
-# Final Image
-FROM python:3.8-slim
+CMD ["python", "population_prediction.py"]
 
-WORKDIR /Deer_Population_Prediction
-
-# Copy the installed dependencies from the build stage
-COPY --from=build /usr/local/lib/python3.8/site-packages /usr/local/lib/python3.8/site-packages
-
-# Copy the rest of the application
-COPY . .
-
-CMD ["bash"]
-
-# docker build -t Deer_Population_Prediction
-# docker run -it Deer_Population_Prediction
+# docker build -f devcontainer/Dockerfile -t deer-population-prediction .
+# docker run --rm deer-population-prediction

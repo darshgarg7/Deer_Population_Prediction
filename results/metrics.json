@@ -1,0 +1,50 @@
+{
+  "data_path": "/Users/Darsh/Documents/GitHub/Deer_Population_Prediction/final_data.csv",
+  "observations": 14,
+  "historical_period": [
+    2010,
+    2023
+  ],
+  "backtest_period": [
+    2021,
+    2023
+  ],
+  "backtest_metrics": {
+    "mae": 58239.72199730688,
+    "rmse": 90859.49094919467,
+    "mape_percent": 5.586420733312898,
+    "r2": -10.260065401634918
+  },
+  "forecast_scenario": "recent_3_year_average_inputs",
+  "forecast": [
+    {
+      "year": 2024,
+      "predicted_population": 1157376.000384694
+    },
+    {
+      "year": 2025,
+      "predicted_population": 1189774.5583506736
+    },
+    {
+      "year": 2026,
+      "predicted_population": 1206644.6007870361
+    },
+    {
+      "year": 2027,
+      "predicted_population": 1216199.9465184952
+    },
+    {
+      "year": 2028,
+      "predicted_population": 1221470.5663009223
+    },
+    {
+      "year": 2029,
+      "predicted_population": 1224377.7800921989
+    },
+    {
+      "year": 2030,
+      "predicted_population": 1225981.366079632
+    }
+  ],
+  "important_note": "Only 14 annual observations are available. Treat forecasts as exploratory scenarios, not precise wildlife-management estimates."
+}

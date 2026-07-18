@@ -7,12 +7,10 @@ stages:
 cache:
   paths:
     - .pip_cache/
-    - venv/
-    - .docker_cache/
 
 install:
   stage: install
-  image: python:3.8-slim
+  image: python:3.11-slim
   script:
     - python -m venv venv
     - source venv/bin/activate
@@ -26,36 +24,28 @@ install:
 
 test:
   stage: test
-  image: python:3.8-slim
+  image: python:3.11-slim
   script:
     - source venv/bin/activate
-    - pytest --cov=your_module tests/test_model.py
+    - pytest -q
+  tags:
+    - docker
 
 build:
   stage: build
   image: docker:latest
+  services:
+    - docker:19.03.12
   script:
-    - docker info
-    - docker build -t Deer_Population_Prediction --file devcontainer/Dockerfile .
+    - docker build -f devcontainer/Dockerfile -t deer-population-prediction .
   only:
     - main
-  volumes:
-    - /var/run/docker.sock:/var/run/docker.sock
 
 deploy:
   stage: deploy
-  image: python:3.8-slim
+  image: python:3.11-slim
   script:
-    - echo "Deploying to production..."
-    - docker run --rm Deer_Population_Prediction
+    - echo "Deploying the application..."
+    - docker run --rm deer-population-prediction
   only:
     - main
-
-deploy_staging:
-  stage: deploy
-  image: python:3.8-slim
-  script:
-    - echo "Deploying to staging..."
-    - docker run --rm Deer_Population_Prediction
-  only:
-    - staging

@@ -1,135 +1,114 @@
-import pytest
+import numpy as np
 import pandas as pd
-from sklearn.model_selection import train_test_split
-from sklearn.metrics import mean_squared_error
-from sklearn.pipeline import Pipeline
-from population_prediction import FeatureEngineer, create_pipeline, hyperparameter_tuning
-from sklearn.exceptions import NotFittedError
+import pytest
+from sklearn.ensemble import GradientBoostingRegressor
+
+from population_prediction import (
+    ChronologicalStackingRegressor,
+    FeatureEngineer,
+    add_future_history_features,
+    add_population_history_features,
+    calculate_metrics,
+    create_pipeline,
+    forecast_future,
+    load_dataset,
+    make_baseline_future_data,
+    walk_forward_backtest,
+)
+
 
 @pytest.fixture
-def load_data():
-    """Fixture to load a mock dataset for testing purposes."""
-    data = {
-        'Population': [100, 200, 300, 400, 500],
-        'MaxTemp': [15, 20, 25, 30, 35],
-        'MinTemp': [5, 10, 15, 20, 25],
-        'Precipitation': [0, 0.1, 0.2, 0.3, 0.4],
-        'Snow': [0, 1, 2, 3, 4],
-        'SnowDepth': [0, 0.5, 1, 1.5, 2],
-        'Harvest': [10, 12, 14, 16, 18]
-    }
-    df = pd.DataFrame(data)
-    X = df.drop(columns='Population')
-    y = df['Population']
-    return X, y
+def annual_data():
+    years = np.arange(2010, 2022)
+    return pd.DataFrame(
+        {
+            "Year": years,
+            "Population": 700_000 + (years - 2010) * 25_000 + np.sin(years) * 15_000,
+            "Harvest": 175_000 + (years - 2010) * 800,
+            "MaxTemp": 58 + (years - 2010) * 0.2,
+            "MinTemp": 39 + (years - 2010) * 0.15,
+            "Precipitation": 0.10 + (years - 2010) * 0.001,
+            "Snow": 0.20 - (years - 2010) * 0.002,
+            "SnowDepth": 1.5 + np.cos(years) * 0.2,
+        }
+    )
 
 
-def test_feature_engineer(load_data):
-    """Test the FeatureEngineer class for adding new features to the dataset."""
-    X = load_data
-    feature_engineer = FeatureEngineer()
-    X_transformed = feature_engineer.fit_transform(X)
-
-    # Check if new features have been added
-    assert 'Prev_Population' in X_transformed.columns, \
-        "Prev_Population feature should be added"
-    assert 'Moving_Avg' in X_transformed.columns, \
-        "Moving_Avg feature should be added"
-
-    # Ensure the original features are still present
-    assert 'MaxTemp' in X_transformed.columns, \
-        "MaxTemp should still be present in the transformed dataset"
+def test_project_dataset_loads_in_chronological_order():
+    data = load_dataset()
+    assert len(data) == 14
+    assert data["Year"].tolist() == sorted(data["Year"].tolist())
+    assert data["Population"].notna().all()
 
 
-def test_create_pipeline():
-    """Test the creation of the machine learning pipeline."""
+def test_population_features_use_only_prior_years(annual_data):
+    X, _ = add_population_history_features(annual_data)
+    assert X.loc[4, "Prev_Population"] == pytest.approx(annual_data.loc[3, "Population"])
+    assert X.loc[4, "Lag_4"] == pytest.approx(annual_data.loc[0, "Population"])
+
+    changed = annual_data.copy()
+    changed.loc[6, "Population"] *= 10
+    changed_X, _ = add_population_history_features(changed)
+    pd.testing.assert_series_equal(X.loc[6], changed_X.loc[6])
+
+
+def test_feature_engineering_fills_early_lag_gaps(annual_data):
+    X, y = add_population_history_features(annual_data)
+    transformed = FeatureEngineer().fit_transform(X, y)
+    assert transformed.isna().sum().sum() == 0
+    assert "MaxTemp_Precipitation" in transformed.columns
+    assert "Year" in transformed.columns
+
+
+def test_default_pipeline_contains_chronological_stack():
     pipeline = create_pipeline()
-
-    # Ensure pipeline is a valid sklearn pipeline
-    assert isinstance(pipeline, Pipeline), \
-        "The pipeline should be an instance of sklearn's Pipeline"
-
-    # Check the presence of expected steps in the pipeline
-    assert 'preprocessor' in pipeline.named_steps, \
-        "'preprocessor' step should be present in the pipeline"
-    assert 'model' in pipeline.named_steps, \
-        "'model' step should be present in the pipeline"
+    model = pipeline.named_steps["model"]
+    assert isinstance(model, ChronologicalStackingRegressor)
+    assert [name for name, _ in model.estimators] == [
+        "population_persistence",
+        "random_forest",
+        "gradient_boosting",
+        "xgboost",
+    ]
 
 
-def test_train_and_evaluate_model(load_data):
-    """Test the training and evaluation of the model."""
-    X, y = load_data
-    pipeline = create_pipeline()
-
-    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
-
-    pipeline.fit(X_train, y_train)
-    y_pred = pipeline.predict(X_test)
-
-    mse = mean_squared_error(y_test, y_pred)
-    assert mse < 100, f"Model performance is poor, MSE is {mse}"
-
-    assert y_pred.shape == y_test.shape, \
-        "The shape of predicted values should match the shape of the target"
+def test_pipeline_fits_and_predicts(annual_data):
+    X, y = add_population_history_features(annual_data)
+    # A cheap estimator isolates the preprocessing contract in this unit test.
+    pipeline = create_pipeline(GradientBoostingRegressor(random_state=42))
+    pipeline.fit(X.iloc[:-1], y.iloc[:-1])
+    prediction = pipeline.predict(X.iloc[[-1]])
+    assert prediction.shape == (1,)
+    assert np.isfinite(prediction).all()
 
 
-def test_hyperparameter_tuning(load_data):
-    """Test hyperparameter tuning functionality."""
-    X, y = load_data
-    pipeline = create_pipeline()
-
-    best_model = hyperparameter_tuning(X, y, pipeline)
-
-    assert best_model is not None, \
-        "Hyperparameter tuning should return a best model"
-    assert hasattr(best_model, 'predict'), \
-        "The best model should have a predict method"
-
-    best_mse = mean_squared_error(y, best_model.predict(X))
-    assert best_mse < 100, \
-        f"Hyperparameter tuning did not improve model performance, MSE is {best_mse}"
+def test_walk_forward_backtest_is_chronological(annual_data):
+    X, y = add_population_history_features(annual_data)
+    backtest = walk_forward_backtest(
+        X,
+        y,
+        test_years=2,
+        pipeline_factory=lambda: create_pipeline(GradientBoostingRegressor(random_state=42)),
+    )
+    assert backtest["Year"].tolist() == [2020, 2021]
+    assert (backtest["AbsoluteError"] >= 0).all()
+    metrics = calculate_metrics(backtest["ActualPopulation"], backtest["PredictedPopulation"])
+    assert set(metrics) == {"mae", "rmse", "mape_percent", "r2"}
 
 
-def test_feature_engineer_missing_data():
-    """Test if the FeatureEngineer class handles missing data correctly."""
-    data = {
-        'Population': [100, 200, 300, None, 500],
-        'MaxTemp': [15, 20, 25, 30, None],
-        'MinTemp': [5, 10, 15, 20, 25],
-        'Precipitation': [0, 0.1, 0.2, 0.3, 0.4],
-        'Snow': [0, 1, 2, 3, 4],
-        'SnowDepth': [0, 0.5, 1, None, 2],
-        'Harvest': [10, 12, 14, 16, 18]
-    }
-    df = pd.DataFrame(data)
-    X = df.drop(columns='Population')
-    feature_engineer = FeatureEngineer()
+def test_future_forecast_uses_latest_population_history(annual_data):
+    X, y = add_population_history_features(annual_data)
+    pipeline = create_pipeline(GradientBoostingRegressor(random_state=42)).fit(X, y)
+    future_inputs = make_baseline_future_data(annual_data, forecast_years=2)
+    forecast = forecast_future(pipeline, annual_data, future_inputs)
+    assert forecast["Year"].tolist() == [2022, 2023]
+    assert (forecast["PredictedPopulation"] > 0).all()
 
-    X_transformed = feature_engineer.fit_transform(X)
-
-    assert X_transformed.isnull().sum().sum() == 0, \
-        "There should be no missing values after feature engineering"
+    row = add_future_history_features(future_inputs.iloc[[0]], y.tolist())
+    assert row.iloc[0]["Prev_Population"] == pytest.approx(y.iloc[-1])
 
 
-def test_empty_dataset():
-    """Test if the model handles an empty dataset gracefully."""
-    X_empty = pd.DataFrame()
-    y_empty = pd.Series()
-
-    pipeline = create_pipeline()
-
-    with pytest.raises(ValueError):
-        pipeline.fit(X_empty, y_empty)
-
-
-def test_predict_without_fit(load_data):
-    """Test if an error is raised when predicting without fitting the model."""
-    X, y = load_data
-    pipeline = create_pipeline()
-
-    with pytest.raises(NotFittedError):
-        pipeline.predict(X)
-
-
-if __name__ == '__main__':
-    pytest.main()
+def test_invalid_backtest_window_is_rejected(annual_data):
+    X, y = add_population_history_features(annual_data)
+    with pytest.raises(ValueError, match="test_years"):
+        walk_forward_backtest(X, y, test_years=len(X))
